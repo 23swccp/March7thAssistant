@@ -1,4 +1,5 @@
 import os
+import pytest
 from utils.console import is_gui_started, is_docker_started, should_skip_pause
 
 
@@ -55,9 +56,9 @@ class TestGuiStartedEnvContract:
     def test_all_written_values_are_recognized(self, monkeypatch):
         import re
         from pathlib import Path
-        source = (Path(__file__).resolve().parents[2] / 'app' / 'log_interface.py').read_text(encoding='utf-8')
+        source = (Path(__file__).resolve().parents[2] / 'app' / 'content' / 'run_controller.py').read_text(encoding='utf-8')
         written = re.findall(r'env\.insert\("MARCH7TH_GUI_STARTED", "([^"]+)"\)', source)
-        assert written, "app/log_interface.py 中应存在 MARCH7TH_GUI_STARTED 写入点"
+        assert written, "app/run_controller.py 中应存在 MARCH7TH_GUI_STARTED 写入点"
         for value in written:
             monkeypatch.setenv("MARCH7TH_GUI_STARTED", value)
             assert is_gui_started() is True, f"写入值 {value!r} 未被 is_gui_started() 认可"
@@ -72,3 +73,67 @@ class TestGuiStartedEnvContract:
         for value in ("", "0", "false", "yes"):
             monkeypatch.setenv("MARCH7TH_GUI_STARTED", value)
             assert is_gui_started() is False, f"{value!r} 不应被认可"
+
+
+class TestNonInteractive:
+    """非交互模式（--non-interactive / MARCH7TH_NON_INTERACTIVE）：脚本、计划任务与 AI Agent 运行时不等待回车。"""
+
+    @pytest.fixture(autouse=True)
+    def _clean_env(self, monkeypatch):
+        for name in ("MARCH7TH_GUI_STARTED", "MARCH7TH_DOCKER_STARTED", "MARCH7TH_NON_INTERACTIVE"):
+            monkeypatch.delenv(name, raising=False)
+
+    def test_flag_values(self, monkeypatch):
+        from utils.console import is_non_interactive
+        assert is_non_interactive() is False
+        for value in ("1", "true", "TRUE"):
+            monkeypatch.setenv("MARCH7TH_NON_INTERACTIVE", value)
+            assert is_non_interactive() is True
+        monkeypatch.setenv("MARCH7TH_NON_INTERACTIVE", "0")
+        assert is_non_interactive() is False
+
+    def test_skips_every_pause(self, monkeypatch):
+        import builtins
+        from utils import console
+
+        monkeypatch.setenv("MARCH7TH_NON_INTERACTIVE", "1")
+        assert should_skip_pause() is True
+
+        def fail_input(*args, **kwargs):
+            raise AssertionError("非交互模式下不应等待输入")
+
+        monkeypatch.setattr(builtins, "input", fail_input)
+        console.pause_always()
+        console.pause_and_continue()
+        with pytest.raises(SystemExit) as exc:
+            console.pause_and_retry()
+        assert exc.value.code == 1
+
+
+class TestMinimizeConsoleWindow:
+    def test_minimizes_without_activation(self, monkeypatch):
+        """免 UAC 计划任务启动的管理员进程：与 UAC 启动的窗口一致（SW_SHOWMINNOACTIVE）"""
+        import ctypes
+        import sys
+        from types import SimpleNamespace
+        from utils import console
+
+        calls = []
+        fake = SimpleNamespace(kernel32=SimpleNamespace(GetConsoleWindow=lambda: 1234),
+                               user32=SimpleNamespace(ShowWindow=lambda hwnd, cmd: calls.append((hwnd, cmd))))
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(ctypes, "windll", fake, raising=False)
+        console.minimize_console_window()
+        assert calls == [(1234, 7)]
+
+    def test_no_console_window(self, monkeypatch):
+        import ctypes
+        import sys
+        from types import SimpleNamespace
+        from utils import console
+
+        fake = SimpleNamespace(kernel32=SimpleNamespace(GetConsoleWindow=lambda: 0),
+                               user32=SimpleNamespace(ShowWindow=lambda hwnd, cmd: pytest.fail("没有控制台窗口时不应调用")))
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(ctypes, "windll", fake, raising=False)
+        console.minimize_console_window()

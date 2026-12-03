@@ -27,9 +27,9 @@
 
 **The in-game language currently supports Simplified Chinese only.**
 
-Quick start: [Tutorial](https://m7a.top/#/assets/docs/Tutorial_en_US)
+Quick start: [Tutorial](https://m7a.top/docs/#/assets/docs/Tutorial_en_US)
 
-Before asking for help, please check: [FAQ](https://m7a.top/#/assets/docs/FAQ_en_US)
+Before asking for help, please check: [FAQ](https://m7a.top/docs/#/assets/docs/FAQ_en_US)
 
 </div>
 
@@ -37,7 +37,7 @@ Before asking for help, please check: [FAQ](https://m7a.top/#/assets/docs/FAQ_en
 
 - **Daily**: Spend Trailblaze Power, Daily Training, claim rewards, dispatch, field farming
 - **Weekly**: Echo of War, Simulated Universe, Divergent Universe, Currency Wars, Memory of Chaos, Pure Fiction, Apocalyptic Shadow
-- **Cloud Honkai: Star Rail**: Supports background execution, headless execution, and [Docker](https://m7a.top/#/assets/docs/Docker) deployment
+- **Cloud Honkai: Star Rail**: Supports background execution, headless execution, and [Docker](https://m7a.top/docs/#/assets/docs/Docker) deployment
 - **Gacha record export**: Supports the [UIGF](https://uigf.org/zh/standards/uigf.html) / [SRGF](https://uigf.org/zh/standards/srgf.html) standards
 - **Toolbox**: Auto dialogue, FPS unlock, redemption codes, touch mode
 - Task results such as Daily Training support **push notifications**
@@ -63,7 +63,7 @@ Download the latest release from [Releases](https://github.com/moesnow/March7thA
 
 If you are completely new to this, use the packaged release above. You can ignore the rest of this section.
 
-Python 3.12 or newer is required.
+Use Python 3.12 through 3.14.
 
 On Windows, if you launch from a terminal, it is recommended to open PowerShell, Windows Terminal, or CMD as Administrator. On Windows 11 24H2 or later, you can also use [Sudo for Windows](https://learn.microsoft.com/zh-cn/windows/advanced-settings/sudo/).
 
@@ -72,6 +72,7 @@ On Windows, if you launch from a terminal, it is recommended to open PowerShell,
 git clone --recurse-submodules https://github.com/moesnow/March7thAssistant
 cd March7thAssistant
 pip install -r requirements.txt
+python -m tools.i18n compile
 
 # Launch the GUI
 python app.py
@@ -82,6 +83,8 @@ python main.py
 # Update
 git pull
 git submodule update --init --recursive
+pip install -r requirements.txt
+python -m tools.i18n compile
 ```
 
 If you use `uv`, it is recommended to use the built-in `pyproject.toml` workflow directly:
@@ -91,6 +94,7 @@ If you use `uv`, it is recommended to use the built-in `pyproject.toml` workflow
 git clone --recurse-submodules https://github.com/moesnow/March7thAssistant
 cd March7thAssistant
 uv sync
+uv run python -m tools.i18n compile
 
 # Launch the GUI
 uv run python app.py

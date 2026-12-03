@@ -27,9 +27,9 @@
 
 **ゲーム内言語は現在、簡体字中国語のみ対応しています。**
 
-クイックスタート: [使用チュートリアル](https://m7a.top/#/assets/docs/Tutorial_ja_JP)
+クイックスタート: [使用チュートリアル](https://m7a.top/docs/#/assets/docs/Tutorial_ja_JP)
 
-困ったときは先にこちらを確認してください: [FAQ](https://m7a.top/#/assets/docs/FAQ_ja_JP)
+困ったときは先にこちらを確認してください: [FAQ](https://m7a.top/docs/#/assets/docs/FAQ_ja_JP)
 
 </div>
 
@@ -37,7 +37,7 @@
 
 - **日常**: 開拓力消化、デイリー訓練、報酬受け取り、委託、フィールド探索
 - **週常**: 歴戦余韻、模擬宇宙、差分宇宙、貨幣戦争、混沌の記憶、虚構叙事、末日の幻影
-- **雲・星穹鉄道**: バックグラウンド実行、ヘッドレス実行、[Docker](https://m7a.top/#/assets/docs/Docker) 実行に対応
+- **雲・星穹鉄道**: バックグラウンド実行、ヘッドレス実行、[Docker](https://m7a.top/docs/#/assets/docs/Docker) 実行に対応
 - **ガチャ記録エクスポート**: [UIGF](https://uigf.org/zh/standards/uigf.html) / [SRGF](https://uigf.org/zh/standards/srgf.html) 標準に対応
 - **ツールボックス**: 自動会話、FPS アンロック、交換コード、タッチモード
 - デイリー訓練などの完了状況で **通知送信** に対応
@@ -63,7 +63,7 @@
 
 完全な初心者であれば、上の配布版を使ってください。この先は見なくて構いません。
 
-Python 3.12 以上が必要です。
+Python 3.12～3.14 が必要です。
 
 Windows でターミナルから起動する場合は、管理者権限で PowerShell、Windows Terminal、または CMD を開くことを推奨します。Windows 11 24H2 以降であれば [Sudo for Windows](https://learn.microsoft.com/zh-cn/windows/advanced-settings/sudo/) も利用できます。
 
@@ -72,6 +72,7 @@ Windows でターミナルから起動する場合は、管理者権限で Power
 git clone --recurse-submodules https://github.com/moesnow/March7thAssistant
 cd March7thAssistant
 pip install -r requirements.txt
+python -m tools.i18n compile
 
 # GUI を起動
 python app.py
@@ -82,6 +83,8 @@ python main.py
 # 更新
 git pull
 git submodule update --init --recursive
+pip install -r requirements.txt
+python -m tools.i18n compile
 ```
 
 `uv` を使う場合は、プロジェクト付属の `pyproject.toml` ワークフローをそのまま使うのがおすすめです。
@@ -91,6 +94,7 @@ git submodule update --init --recursive
 git clone --recurse-submodules https://github.com/moesnow/March7thAssistant
 cd March7thAssistant
 uv sync
+uv run python -m tools.i18n compile
 
 # GUI を起動
 uv run python app.py

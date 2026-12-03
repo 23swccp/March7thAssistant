@@ -181,6 +181,23 @@ class OCR:
         if self.logger is not None:
             self.logger.debug("已禁用 OpenVINO CPU runtime cache")
 
+    @staticmethod
+    def _disable_kleidiai_for_rapidocr():
+        # RapidOCR 3.8.1 没有暴露 ORT 的 session config entry。
+        from rapidocr.inference_engine.onnxruntime import OrtInferSession
+
+        if getattr(OrtInferSession, "_march7th_kleidiai_disabled", False):
+            return
+        original_init = OrtInferSession._init_sess_opts
+
+        def init_session_options(config):
+            options = original_init(config)
+            options.add_session_config_entry("mlas.disable_kleidiai", "1")
+            return options
+
+        OrtInferSession._init_sess_opts = staticmethod(init_session_options)
+        OrtInferSession._march7th_kleidiai_disabled = True
+
     def _get_config(self):
         """延迟获取配置对象，避免循环导入"""
         if self._cfg is None:
@@ -316,6 +333,7 @@ class OCR:
                     ["sysctl", "-n", "machdep.cpu.brand_string"],
                     stderr=subprocess.DEVNULL,
                     text=True,
+                    encoding="locale",
                 ).strip()
                 if brand_string:
                     return brand_string.lower()
@@ -350,6 +368,7 @@ class OCR:
                             ["sysctl", "-n", sysctl_name],
                             stderr=subprocess.DEVNULL,
                             text=True,
+                            encoding="locale",
                         ).strip()
                     except Exception:
                         continue
@@ -624,7 +643,8 @@ class OCR:
 
         return prefer_engine, use_dml, resolve_mode_for_engine(prefer_engine, use_dml_flag=use_dml)
 
-    def instance_ocr(self, log_level: str = "error", force_cpu: bool = False, force_onnx: bool = False):
+    def instance_ocr(self, log_level: str = "error", force_cpu: bool = False, force_onnx: bool = False,
+                     *, runtime_params=None):
         """实例化OCR，若ocr实例未创建，则创建之"""
         if self.ocr is None:
             try:
@@ -645,7 +665,7 @@ class OCR:
                     self.logger.warning("强制使用 CPU 模式初始化 OCR")
                 if force_onnx:
                     self._openvino_fallback = True
-                    self.logger.warning("强制使用 ONNXRuntime(CPU) 初始化 OCR")
+                    self.logger.info("强制使用 ONNXRuntime(CPU) 初始化 OCR")
 
                 self._use_dml = use_dml
                 self.logger.debug(f"OCR 模式：配置={self._selected_mode}，生效={self._resolved_mode}")
@@ -677,11 +697,18 @@ class OCR:
                     "Cls.engine_type": prefer_engine,
                     "Rec.engine_type": prefer_engine,
                 }
+                if runtime_params:
+                    params.update(runtime_params)
 
                 # 891
-                machine = platform.machine().lower()
+                machine = self._normalize_machine()
                 if machine.startswith(("arm", "aarch")) and prefer_engine == EngineType.OPENVINO:
                     params["Det.engine_type"] = EngineType.ONNXRUNTIME
+
+                # Apple Silicon 上连续检测变化的游戏画面时，ORT 1.26 的
+                # KleidiAI 路径会持续占用内存。混合 OpenVINO 模式也用 ORT 做检测。
+                if sys.platform == "darwin" and machine == "arm64":
+                    self._disable_kleidiai_for_rapidocr()
 
                 try:
                     self.ocr = RapidOCR(params=params)
@@ -758,7 +785,20 @@ class OCR:
             return False
         return [[item['box'], (item['txt'], item['score'])] for item in result]
 
-    def run(self, img, max_retries=3):
+    def _infer(self, img, recognition_only=False):
+        if not recognition_only:
+            return self.ocr(img).to_json()
+        # 已定位的单行可直接进入识别模型，避免孤立数字被检测器漏掉。
+        # 不切换 RapidOCR 的 use_det 属性，以免影响随后或并发的普通 OCR。
+        pixels = self.ocr.load_img(img)
+        result = self.ocr.recognize_txt([pixels])
+        height, width = pixels.shape[:2]
+        box = [[0, 0], [width, 0], [width, height], [0, height]]
+        return [{"box": box, "txt": text.strip(), "score": float(score)}
+                for text, score in zip(result.txts or (), result.scores or ())
+                if text.strip() and score >= self.ocr.text_score]
+
+    def run(self, img, max_retries=3, *, recognition_only=False):
         """执行OCR识别，支持Image对象、文件路径和np.ndarray对象"""
         self.instance_ocr()
         try:
@@ -788,7 +828,7 @@ class OCR:
                     # RapidOCR 会先构造包含原图引用和中间结果的输出对象，再转换
                     # 为 JSON 风格的 Python 结构。后续 replace_strings/convert_format
                     # 只是在此基础上继续处理，并不是主要的内存来源。
-                    original_dict = self.ocr(img).to_json()
+                    original_dict = self._infer(img, recognition_only)
                     elapsed_time = time.monotonic() - start_time
                     # self.logger.debug(f"OCR执行耗时: {elapsed_time:.2f} 秒")
                     self.ocr_time += elapsed_time
@@ -809,7 +849,7 @@ class OCR:
                             self.exit_ocr()
                             self.instance_ocr(force_cpu=True)
                             # 用 CPU 模式重新执行一次
-                            original_dict = self.ocr(img).to_json()
+                            original_dict = self._infer(img, recognition_only)
                             self.logger.info("已切换到 CPU 模式")
                     elif self._slow_count > 0:
                         # 稳态恢复正常，重置连续慢速计数
@@ -838,7 +878,7 @@ class OCR:
                             self.exit_ocr()
                             self.instance_ocr(force_cpu=True)
                             try:
-                                original_dict = self.ocr(img).to_json()
+                                original_dict = self._infer(img, recognition_only)
                                 self.logger.info("CPU 模式执行成功")
                                 results = self.replace_strings(original_dict)
                                 # 降级到 CPU 后仍会走同样的输出构造流程，因此同样保留
@@ -854,7 +894,7 @@ class OCR:
                         self.exit_ocr()
                         self.instance_ocr(force_onnx=True)
                         try:
-                            original_dict = self.ocr(img).to_json()
+                            original_dict = self._infer(img, recognition_only)
                             self.logger.info("已切换到 ONNXRuntime 模式")
                             results = self.replace_strings(original_dict)
                             self._maybe_collect_garbage()
@@ -871,7 +911,7 @@ class OCR:
                 self.exit_ocr()
                 self.instance_ocr(force_cpu=True)
                 try:
-                    original_dict = self.ocr(img).to_json()
+                    original_dict = self._infer(img, recognition_only)
                     self.logger.info("CPU 模式执行成功")
                     return self.replace_strings(original_dict)
                 except Exception as e:
@@ -952,6 +992,8 @@ class OCR:
                     return text, score
         return None
 
-    def recognize_multi_lines(self, image):
+    def recognize_multi_lines(self, image, *, recognition_only=False):
         """识别图片中的多行文本"""
+        if recognition_only:
+            return self.convert_format(self.run(image, recognition_only=True))
         return self.convert_format(self.run(image))
